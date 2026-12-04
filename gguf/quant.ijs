@@ -466,11 +466,12 @@ iq2_xxs_decode =: 3 : 0
   d =. f16_load (<nb), <(, (i.2) {"1 rows)
   qsc =. (2 + i.64) {"1 rows                       NB. chars (nb,64)
   qn =. u8 qsc                                     NB. (nb,64)
-  NB. aux32[1] = uint32 at qs[4*ib32+4 .. 4*ib32+7] (8-byte group, stride 4, overlap)
-  idx =. (4 + 4 * i.8) +/ i.4                      NB. (8,4): [4*ib32+4 .. 4*ib32+7]
+  NB. qs is 8 groups of 8 bytes: 4 grid-index bytes, then aux32[1], a uint32
+  NB. of signs and scale at qs[8*ib32+4 .. 8*ib32+7]
+  idx =. (4 + 8 * i.8) +/ i.4                      NB. (8,4): [8*ib32+4 .. 8*ib32+7]
   aux1 =. (nb,8) $ u32_decode , (((i. nb) * 64) +/ , idx) { , qsc   NB. (nb,8) uint32
-  gi =. > 0 { iq2xxs_map                           NB. (256,) qs byte
   ibm =. > 1 { iq2xxs_map
+  gi =. (4 * ibm) + > 0 { iq2xxs_map               NB. (256,) qs byte 8*ib32+l
   lm =. > 2 { iq2xxs_map
   jm =. > 3 { iq2xxs_map
   grid_idx =. gi {"1 qn                             NB. (nb,256)
@@ -649,6 +650,9 @@ iq1_m_decode =: 3 : 0
   , dl * ((qdiag ((<grid) , <jm)) + delta)
 )
 
+NB. etypes decode_tensor_flat has a decoder for
+etype_known =: 0 1 2 3 6 7 8 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+
 NB. ---- decode_tensor_flat: etype dispatch for load_tdata ----
 NB. y = <etype; ne; <slice>> -> (ne,) float64. Unverified/absent types fall
 NB. back to zeros (no real GGUF file carries them). 2..29 quant via the
@@ -658,7 +662,7 @@ decode_tensor_flat =: 3 : 0
   s  =. > 2 { y
   select. > 0 { y
   case. 0  do. f32_decode (<ne) , <s
-  case. 1  do. f16_decode (<ne) , <s
+  case. 1  do. f16_load (<ne) , <s
   case. 28 do. f64_decode (<ne) , <s
   case. 30 do. decode_bf16 (<ne) , <s
   case. 2  do. q4_0_decode (<ne) , <s
@@ -685,7 +689,6 @@ decode_tensor_flat =: 3 : 0
   case. 25 do. i16_decode (<ne) , <s
   case. 26 do. i32_decode (<ne) , <s
   case. 27 do. i64_decode (<ne) , <s
-  case. 9, 15 do. ne $ 0      NB. unverified/absent -> zeros
-  case. do. ne $ 0
+  case. do. ('tensor type ' , (elem_type_name > 0 { y) , ' is not supported') 13!:8 ] 10
   end.
 )

@@ -327,6 +327,40 @@ etype_bpe =: 3 : 0
   else. 4 end.
 )
 
+NB. ---- Decode a tensor from the file bytes, a chunk at a time ----
+NB. y = <etype; ne; file_off; raw>  ->  flat (ne,) values
+NB. The bytes of a chunk are a cut ((off ,: n) ];.0 raw): a view of raw, no
+NB. copy and no index list ((off + i. n) { raw builds 8 bytes of index per
+NB. byte fetched). A chunk is DECODE_CHUNK elements — whole blocks for every
+NB. type (32 and 256 divide it) — and is written into the result in place,
+NB. so a decoder's temporaries are the size of a chunk, not of the tensor.
+DECODE_CHUNK =: 1048576
+
+decode_tensor_at =: 3 : 0
+  'etype ne off raw' =. y
+  if. -. etype e. etype_known do.
+    ('tensor type ' , (elem_type_name etype) , ' is not supported') 13!:8 ] 10
+  end.
+  bpe =. etype_bpe etype
+  if. ne <: DECODE_CHUNK do.
+    decode_tensor_flat (<etype) , (<ne) , < (off ,: <. ne * bpe) ];.0 raw
+    return.
+  end.
+  flat =. ''
+  at =. 0
+  while. at < ne do.
+    cnt =. DECODE_CHUNK <. ne - at
+    part =. decode_tensor_flat (<etype) , (<cnt) , < ((off + <. at * bpe) ,: <. cnt * bpe) ];.0 raw
+    if. 0 = at do.
+      flat =. ne {. part
+    else.
+      flat =. part (at + i. cnt)} flat
+    end.
+    at =. at + cnt
+  end.
+  flat
+)
+
 NB. ---- Load tensor data ----
 NB. y = <file_path; info_flat; tensor_data_start>
 load_tensor_data =: 4 : 0
@@ -341,18 +375,7 @@ load_tensor_data =: 4 : 0
 
   file_off =. tds + data_rel_off
   raw =. 1!: 1 < path
-  bpe =. etype_bpe etype
-  NB. Hybrid slice — see load_tdata: take-of-drop when the tail copy is
-  NB. cheaper than the index-list fetch (tail < nbytes * 18).
-  nbytes =. <. ne * bpe
-  tail =. (# raw) - file_off
-  if. tail < nbytes * 18 do.
-    slice =. nbytes {. file_off }. raw
-  else.
-    slice =. (file_off + i. nbytes) { raw
-  end.
-
-  flat =. decode_tensor_flat (<etype) , (<ne) , <slice
+  flat =. decode_tensor_at (<etype) , (<ne) , (<file_off) , <raw
   dims tensor_reshape flat
 )
 
@@ -693,16 +716,9 @@ load_tdata =: 3 : 0
   if. 0 = # raw do.
     raw =. 1!: 1 < path
   end.
-  bpe =. etype_bpe etype
-  NB. Slice. raw is a MEMORY-MAPPED array (pages fault in lazily). Never use
-  NB. the take-of-drop (n {. off }. raw): }. with a nonzero offset MATERIALIZES
-  NB. the whole file suffix — for the big early tensors that's a >2^31 array,
-  NB. which J9.8 rejects (lower array limit). Index-list fetch faults pages
-  NB. lazily and materializes only the slice.
-  nbytes =. <. ne * bpe
-  slice =. (file_off + i. nbytes) { raw
-
-  flat =. decode_tensor_flat (<etype) , (<ne) , <slice
+  NB. raw is a MEMORY-MAPPED array (pages fault in lazily); decode_tensor_at
+  NB. reads it through cuts, so only the pages of a chunk are touched at a time.
+  flat =. decode_tensor_at (<etype) , (<ne) , (<file_off) , <raw
   dims tensor_reshape flat
 )
 

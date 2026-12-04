@@ -382,16 +382,7 @@ get_tensor_cached_d =: 4 : 0
     ne =. */ dims
     file_off =. tds + data_off
     raw =. 1!: 1 < path
-    bpe =. etype_bpe etype
-    NB. Hybrid slice — see gguf/gguf.ijs load_tdata: take-of-drop when the
-    NB. tail copy is cheaper than the index-list fetch (tail < ne * 18).
-    tail =. (# raw) - file_off
-    if. tail < ne * 18 do.
-      slice =. (ne * bpe) {. file_off }. raw
-    else.
-      slice =. (file_off + i. ne * bpe) { raw
-    end.
-    flat =. decode_tensor_flat (<etype) , (<ne) , <slice
+    flat =. decode_tensor_at (<etype) , (<ne) , (<file_off) , <raw
     result =. dims tensor_reshape flat
   end.
   result
