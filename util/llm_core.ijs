@@ -110,7 +110,9 @@ llm_tokenize =: 3 : 0
   text =. input_text y
   arch =. llm_arch llm_data
   select. arch
-  case. 'gemma3' do. llama3_tokenize y
+  case. 'gemma3' do.
+    NB. gemma3 is SentencePiece, with a BOS ahead (add_bos_token)
+    (< spm_bos spm_llm_tokenizer llm_data) , spm_tokenize y
   case. 'qwen2'  do. gpt2_tokenize y
   case. 'qwen3'  do. gpt2_tokenize y
   case. 'qwen35' do. gpt2_tokenize y
@@ -136,7 +138,7 @@ llm_detokenize =: 3 : 0
   llm_data =. input_llm y
   arch =. llm_arch llm_data
   select. arch
-  case. 'gemma3' do. llama3_detokenize y
+  case. 'gemma3' do. spm_detokenize y
   case. 'qwen2'  do. gpt2_detokenize y
   case. 'qwen3'  do. gpt2_detokenize y
   case. 'qwen35' do. gpt2_detokenize y
@@ -1553,34 +1555,43 @@ template_markers =: 3 : 0
 
 NB. Split text on special-token markers. x = specials (boxed list), y = text.
 NB. Returns boxed list of segments; marker segments are the special strings.
+NB. As llama.cpp (tokenizer_st_partition): the longest marker first, and each
+NB. marker cuts every piece that is still plain text, left to right.
 split_specials =: 4 : 0
-  specials =. x
   text =. , y   NB. ravel — handle scalar (single-char) input
-  segs =. 0 $ <''
-  while. 0 < # text do.
-    best_pos =. # text
-    best_s =. ''
-    j =. 0
-    while. j < # specials do.
-      s =. > j { specials
-      occ =. s E. text
-      if. 1 e. occ do.
-        p =. occ i. 1
-        if. p < best_pos do.
-          best_pos =. p
-          best_s =. s
+  if. 0 = # text do. 0 $ <'' return. end.
+  segs =. , <text
+  plain =. , 1
+  order =. \: # &> x
+  for_o. order do.
+    sp =. > o { x
+    if. 0 = # sp do. continue. end.
+    nsegs =. 0 $ <''
+    nplain =. 0 $ 0
+    for_k. i. # segs do.
+      t =. > k { segs
+      if. k { plain do.
+        while. 1 e. occ =. sp E. t do.
+          pos =. occ i. 1
+          if. 0 < pos do.
+            nsegs =. nsegs , < pos {. t
+            nplain =. nplain , 1
+          end.
+          nsegs =. nsegs , < sp
+          nplain =. nplain , 0
+          t =. (pos + # sp) }. t
         end.
+        if. 0 < # t do.
+          nsegs =. nsegs , < t
+          nplain =. nplain , 1
+        end.
+      else.
+        nsegs =. nsegs , < t
+        nplain =. nplain , 0
       end.
-      j =. j + 1
     end.
-    if. 0 = # best_s do.
-      segs =. segs , <text
-      text =. ''
-    else.
-      if. 0 < best_pos do. segs =. segs , <(best_pos {. text) end.
-      segs =. segs , <best_s
-      text =. (best_pos + (# best_s)) }. text
-    end.
+    segs =. nsegs
+    plain =. nplain
   end.
   segs
 )

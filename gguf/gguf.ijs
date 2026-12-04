@@ -466,6 +466,17 @@ kv_uint =: 4 : 0
   end.
 )
 
+NB. Get bool value from KV pair by key (_1 when absent or not a bool)
+NB. x = key name, y = <kvs_flat; raw_bytes>
+kv_bool =: 4 : 0
+  kvs =. > 0 { y
+  raw =. > 1 { y
+  idx =. x find_kv_idx kvs
+  if. 0 > idx do. _1 return. end.
+  if. 7 ~: > ((idx*4)+1) { kvs do. _1 return. end.
+  0 ~: a. i. (> ((idx*4)+2) { kvs) { raw
+)
+
 NB. Get float value from KV pair by key
 NB. x = key name, y = <kvs_flat; raw_bytes>
 kv_float =: 4 : 0

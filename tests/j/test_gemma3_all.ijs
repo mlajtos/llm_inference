@@ -260,14 +260,14 @@ test_gemma3 =: 3 : 0
   echo ''
 
   tc =. tc + 1
-  tok =. llama3_tokenize ((<llm)) , (<'hello')
+  tok =. llm_tokenize ((<llm)) , (<'hello')
   if. 0 < # , > tok do. pc =. pc + 1
     echo 'PASS: tokenize "hello"'
   else. fc =. fc + 1
     fl =. fl , 'tokenize "hello"', LF; echo 'FAIL: tokenize "hello"' end.
 
   tc =. tc + 1
-  detok =. llama3_detokenize ((<llm)) , (<, > tok)
+  detok =. llm_detokenize ((<llm)) , (<, > tok)
   if. 0 < # detok do. pc =. pc + 1
     echo 'PASS: detokenize produces text'
   else. fc =. fc + 1

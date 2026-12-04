@@ -33,7 +33,7 @@ byte =: 3 : 0
 NB. ---- Llama3 pre-tokenizer ----
 llama3_pre_tokenize =: 3 : 0
   text =. y
-  if. 0 = # text do. return. '' end.
+  if. 0 = # text do. '' return. end.
   
   bytes =. byte text
   n =. # bytes
@@ -161,7 +161,7 @@ build_llama3_tokenizer =: 3 : 0
   
   tk_tokens =. 'tokenizer.ggml.tokens' kv_string_array (<kvs) , (<raw)
   if. 0 = # tk_tokens do.
-    return. <'' , <0 , <'' , <2 , <''
+    ('' ; 0 ; '' ; 2 ; '') return.
   end.
   
   NB. Strip trailing spaces from raw tokens

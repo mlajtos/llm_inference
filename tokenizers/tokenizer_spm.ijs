@@ -1,6 +1,6 @@
 NB. ================================================================
 NB. SentencePiece tokenizer (llama.cpp llm_tokenizer_spm)
-NB. Used by ERNIE-4.5 / gemma3 (tokenizer.ggml.model='llama' -> SPM).
+NB. Used by ERNIE-4.5 and gemma3 (tokenizer.ggml.model='llama' -> SPM).
 NB. Algorithm (llama.cpp src/llama-vocab.cpp ~110-239, 3301-3366):
 NB.   - split text into UTF-8 codepoints (symbols)
 NB.   - seed a max-heap work queue with every adjacent 2-codepoint pair
@@ -8,9 +8,10 @@ NB.     whose concatenation is a vocab token; priority = token score
 NB.   - repeatedly pop the HIGHEST-scoring valid pair and merge it
 NB.   - walk the merged symbol chain; each final symbol -> vocab token,
 NB.     else byte fallback
-NB. Escape: ' ' -> ▁ (U+2581). Leading space prepend (add_space_prefix)
-NB. when the first raw-text fragment or after a special-token fragment
-NB. (SPM default add_space_prefix=true; matches llama.cpp line 3336).
+NB. Escape: ' ' -> ▁ (U+2581). Leading space prepend when the first
+NB. raw-text fragment or after a special-token fragment (llama.cpp line
+NB. 3336), unless the file says tokenizer.ggml.add_space_prefix = false
+NB. (gemma3). An empty fragment gives no tokens.
 NB. Depends on: llm_core.ijs (template_markers/split_specials), gguf.ijs
 NB. ================================================================
 coclass 'inference'
@@ -30,14 +31,15 @@ spm_llm_tokenizer =: 3 : 0
 
 NB. ---- Build tokenizer from GGUF KV pairs ----
 NB. y = kv_result = <kvs_flat; raw_bytes; count; kv_end_offset>
-NB. Container (9 items):
-NB.   <vocab; eos; sym; scores; sym_sorted; tok_sorted; specials; pre; sym_dict>
+NB. Container (11 items):
+NB.   <vocab; eos; sym; scores; sym_sorted; tok_sorted; specials; pre; sym_dict;
+NB.    bos; add_space_prefix>
 build_spm_tokenizer =: 3 : 0
   kvs =. > 0 { y
   raw =. > 1 { y
   vocab =. 'tokenizer.ggml.tokens' kv_string_array (<kvs) , (<raw)
   if. 0 = # vocab do.
-    return. (<'' , <0 , <'' , <'' , <'' , <'' , <'' , <'' , <''
+    ('' ; 0 ; '' ; '' ; '' ; '' ; '' ; '' ; '' ; 0 ; 1) return.
   end.
   eos_id =. 'tokenizer.ggml.eos_token_id' kv_uint (<kvs) , (<raw)
   if. eos_id <: 0 do. eos_id =. 2 end.
@@ -58,8 +60,15 @@ build_spm_tokenizer =: 3 : 0
   tmpl =. 'tokenizer.chat_template' kv_string (<kvs) , (<raw)
   specials =. template_markers tmpl
   specials =. specials #~ specials e. vocab
+  NB. User-defined tokens (token_type 4: runs of spaces and newlines, html
+  NB. tags in gemma3) are whole tokens wherever they stand in the text.
+  types =. 'tokenizer.ggml.token_type' kv_array (<kvs) , (<raw)
+  if. tk_len = # types do. specials =. ~. specials , (4 = types) # vocab end.
   pre =. 'tokenizer.ggml.pre' kv_string (<kvs) , (<raw)
-  (<vocab) , (<eos_id) , (<sym) , (<scores) , (<sym_sorted) , (<tok_sorted) , (<specials) , (<pre) , <sd
+  bos_id =. 'tokenizer.ggml.bos_token_id' kv_uint (<kvs) , (<raw)
+  if. bos_id <: 0 do. bos_id =. 2 end.
+  prefix =. 0 ~: 'tokenizer.ggml.add_space_prefix' kv_bool (<kvs) , (<raw)   NB. absent -> true
+  (<vocab) , (<eos_id) , (<sym) , (<scores) , (<sym_sorted) , (<tok_sorted) , (<specials) , (<pre) , (<sd) , (<bos_id) , <prefix
 )
 
 NB. ---- Tokenizer field accessors ----
@@ -74,6 +83,8 @@ spm_tok_sorted =: >@(5&{)
 spm_specials   =: >@(6&{)
 spm_pre        =: >@(7&{)
 spm_sym_dict   =: >@(8&{)  NB. jsymbol dict for runtime symbol lookup
+spm_bos        =: >@(9&{)
+spm_prefix     =: >@(10&{) NB. put a space before the text (add_space_prefix)
 
 NB. ---- Split string into UTF-8 codepoints (boxed) ----
 spm_chars =: 3 : 0
@@ -147,7 +158,7 @@ spm_encode =: 4 : 0
   tokenizer =. x
   scores =. spm_scores tokenizer
   lookup_tbl =. (<(spm_sym_sorted tokenizer)) , <(spm_tok_sorted tokenizer)
-  if. 0 = # y do. return. '' end.
+  if. 0 = # y do. '' return. end.
   cpts =. spm_chars y
   nsyms =. # cpts
   syms =. cpts
@@ -167,8 +178,10 @@ spm_encode =: 4 : 0
     i =. i + 1
   end.
   while. # q do.
+    NB. the best score; among equals the leftmost pair (llama.cpp's queue order)
     scs =. ; (>@(2&{) each q)
-    mi =. scs i. >./ scs
+    cand =. I. scs = >./ scs
+    mi =. cand {~ (i. <./) ; (>@(0&{) each cand { q)
     bi =. > mi { q
     l =. > 0 { bi
     r =. > 1 { bi
@@ -249,8 +262,8 @@ spm_tokenize =: 3 : 0
     if. (specials i. <seg) < # specials do.
       tokens =. tokens , <(spm_sym tokenizer) i. get__sd <seg
       is_prev_special =. 1
-    else.
-      if. is_prev_special do.
+    elseif. 0 < # seg do.
+      if. is_prev_special *. spm_prefix tokenizer do.
         seg =. ' ' , seg
       end.
       esc =. spm_escape seg

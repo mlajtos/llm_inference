@@ -52,10 +52,10 @@ test_arch_prompt =: 3 : 0
   NB. Render via the real GGUF jinja template (chat_prompt is pure jinja now).
   select. arch
   case. 'gemma3' do.
-    tk =. build_llama3_tokenizer kv
+    tk =. build_spm_tokenizer kv
     llm =. mk_llm_ct (tk ; ct)
     prompt =. llm gem3_chat_prompt messages
-    toks =. llama3_tokenize (<llm) , <prompt
+    toks =. (< spm_bos tk) , spm_tokenize (<llm) , <prompt
   case. 'qwen2' do.
     tk =. build_gpt2_tokenizer kv
     llm =. mk_llm_ct (tk ; ct)

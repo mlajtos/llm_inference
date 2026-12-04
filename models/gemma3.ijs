@@ -6,6 +6,7 @@ NB. ================================================================
 coclass 'inference'
 require 'llm/inference/util/llm_core'
 require 'llm/inference/tokenizers/tokenizer_llama3'
+require 'llm/inference/tokenizers/tokenizer_spm'   NB. gemma3's vocabulary is SentencePiece
 require 'llm/inference/util/minja'
 require 'llm/inference/util/chat_template'
 
@@ -841,8 +842,8 @@ gem3_load =: 3 : 0
   NB. build (domain/length error); multi-put (2+ keys) and get/has work.
   swa =. 'gemma3.attention.sliding_window' kv_uint kvs_ctx
   ((> 0 { rope_tables) ; (> 1 { rope_tables) ; swa) put__mi 'cos_tab' ; 'sin_tab' ; 'swa'
-  tokenizer =. build_llama3_tokenizer kvres
-  stop_tokens =. (tokenizer_eos tokenizer) , 1
+  tokenizer =. build_spm_tokenizer kvres
+  stop_tokens =. (spm_eos tokenizer) , 1
   n_heads_kv =. mi_n_heads_kv mi
   head_dim =. mi_head_dim mi
   ctx_len =. mi_context_len mi

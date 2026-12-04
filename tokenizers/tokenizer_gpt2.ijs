@@ -62,7 +62,7 @@ build_gpt2_tokenizer =: 3 : 0
   raw =. > 1 { y
   tk_tokens =. 'tokenizer.ggml.tokens' kv_string_array (<kvs) , (<raw)
   if. 0 = # tk_tokens do.
-    return. <'' , <0 , <0 , <'' , <'' , <'' , <'' , <'' , <'' , <''
+    ('' ; 0 ; 0 ; '' ; '' ; '' ; '' ; '' ; '' ; '') return.
   end.
   vocab =. tk_tokens
   bos_id =. 'tokenizer.ggml.bos_token_id' kv_uint (<kvs) , (<raw)
@@ -133,7 +133,7 @@ llm_tokenizer =: 3 : 0
 NB. ---- Split mapped string into single-char strings (utf-8 aware) ----
 gpt2_chars =: 3 : 0
   s =. y
-  if. 0 = # s do. return. '' end.
+  if. 0 = # s do. '' return. end.
   bytes =. a. i. s
   n =. # bytes
   res =. ''

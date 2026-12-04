@@ -157,7 +157,7 @@ NB.  fd idx  ->  index of fd in CFD (scalar), or _1 if absent.
 idx =: 3 : 0
   k=: 0
   while. k < # CFD do.
-    if. y = k { CFD do. return. k end.
+    if. y = k { CFD do. k return. end.
     k=: k + 1
   end.
   _1

@@ -203,9 +203,8 @@ tok_sp =: 3 : 0
 
 chat_tok_bytes =: 4 : 0
   select. x
-  case. 'gemma3' do. llama3_tok_bytes y
   case. 'qwen2';'qwen3';'qwen35';'llama';'granite';'lfm2' do. gpt2_tok_bytes y
-  case. 'ernie4_5' do. spm_tok_bytes y
+  case. 'gemma3';'ernie4_5' do. spm_tok_bytes y
   end.
 )
 
