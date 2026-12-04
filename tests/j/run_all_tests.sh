@@ -4,6 +4,7 @@
 #   run_all_tests.sh gemma kernels   suites whose name or file holds a word
 #   LLM_OFFLINE=1 run_all_tests.sh   no downloads: a suite that needs a model
 #                                    not in ~user/models is reported as skipped
+#   LLM_PM=1 run_all_tests.sh        every suite under the performance monitor
 set -euo pipefail
 
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

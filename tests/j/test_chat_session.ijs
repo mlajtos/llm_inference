@@ -80,6 +80,7 @@ test_chat_session =: 3 : 0
   echo '--- gemma3: turn-by-turn persistence (greedy params) ---'
   chat_resume_count =: 0
   chat_fallback_count =: 0
+  unload_llm llm   NB. the two models are not held at once
   llm2 =. load_gguf_to_llm gemma_path
   g1 =. llm2 chat_p ('The capital of France is' ; <0 0 0.95 0.0)
   assert_test (g1 -: 'The capital of France is Paris.') ; 'gemma3 chat turn1 answer pin'

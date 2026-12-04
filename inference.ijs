@@ -136,6 +136,20 @@ load_gguf_to_llm =: 3 : 0
   d
 )
 
+NB. ---- Let go of a loaded model ----
+NB. y = llm. Its weights, its KV cache and the chat session are freed (J
+NB. frees an array when nothing holds it); the llm is of no use after.
+NB. Two models of a few GB need not be held at once. Returns ''.
+unload_llm =: 3 : 0
+  llm =. y
+  chat_reset ''
+  llm_kv_bind llm
+  mi =. llm_mi llm
+  ('' ; '') put__mi 'cos_tab' ; 'sin_tab'
+  ('' ; '' ; '' ; '' ; '') put__llm 'all_tensors' ; 'block_data' ; 'tokenizer' ; 'ti' ; 'tds'
+  ''
+)
+
 NB. ---- Dyadic infer/generate: canonical boxed form ----
 NB. infer/generate/infer_simple/generate_simple are the GENERIC verbs
 NB. (util/chat.ijs) — they read the arch from the llm dict, so load_gguf_to_llm

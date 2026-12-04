@@ -84,4 +84,9 @@ out_table_check =: 3 : 0
 )
 out_table_check ''
 
+section_header 'Unload'
+unload_llm llm
+assert_test (0 = # llm_all_tensors llm) ; 'the model holds no weights'
+assert_test ((0 = # kv_meta) *. 0 = # k_cache_g) ; 'and so is the KV cache'
+
 show_summary ''
