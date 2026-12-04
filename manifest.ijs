@@ -60,6 +60,7 @@ util/session.ijs
 util/llm_core.ijs
 util/sampler.ijs
 util/chat.ijs
+util/grad.ijs
 util/models.ijs
 util/minja.ijs
 util/chat_template.ijs

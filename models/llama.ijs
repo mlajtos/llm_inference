@@ -29,6 +29,7 @@ llama_extract_hparams =: 3 : 0
   n_heads =. 'llama.attention.head_count' kv_uint data
   n_heads_kv =. 'llama.attention.head_count_kv' kv_uint data
   rope_freq =. 'llama.rope.freq_base' kv_float data
+  if. rope_freq <: 0 do. rope_freq =. 10000 end.   NB. llama.cpp's default when the file has none
   vocab_size =. 'llama.vocab_size' kv_uint data
   rms_eps =. 'llama.attention.layer_norm_rms_epsilon' kv_float data
   n_ff =. 'llama.feed_forward_length' kv_uint data

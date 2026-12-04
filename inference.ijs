@@ -50,6 +50,7 @@ require 'llm/inference/models/gemma3'
 NB. Chat-template inference (Phase 1.1): renders per-arch chat templates,
 NB. tokenizes with special-token encoding, generates until per-arch stop tokens.
 require 'llm/inference/util/chat'
+require 'llm/inference/util/grad'
 
 NB. ---- Architecture detection from GGUF header ----
 NB. Reads the 'general.architecture' KV string. Known: gemma3 | llama | qwen2 | qwen3.
