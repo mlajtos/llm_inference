@@ -12,6 +12,7 @@ NB. ================================================================
 coclass 'inference'
 require 'llm/inference/util/llm_core'
 require 'llm/inference/tokenizers/tokenizer_gpt2'
+require 'llm/inference/tokenizers/tokenizer_spm'
 require 'llm/inference/util/minja'
 require 'llm/inference/util/chat_template'
 
@@ -29,6 +30,7 @@ llama_extract_hparams =: 3 : 0
   n_heads =. 'llama.attention.head_count' kv_uint data
   n_heads_kv =. 'llama.attention.head_count_kv' kv_uint data
   rope_freq =. 'llama.rope.freq_base' kv_float data
+  if. rope_freq <: 0 do. rope_freq =. 10000 end.   NB. llama.cpp's default when the file has none
   vocab_size =. 'llama.vocab_size' kv_uint data
   rms_eps =. 'llama.attention.layer_norm_rms_epsilon' kv_float data
   n_ff =. 'llama.feed_forward_length' kv_uint data
@@ -646,8 +648,15 @@ llama_load =: 3 : 0
   NB. build (domain/length error); multi-put (2+ keys) and get/has work.
   head_dim =. mi_head_dim mi
   ((> 0 { rope_tables) ; (> 1 { rope_tables) ; (1 % head_dim ^ 0.5) ; 1) put__mi 'cos_tab' ; 'sin_tab' ; 'attn_scale' ; 'resid_scale'
-  tokenizer =. build_gpt2_tokenizer kvres
-  stop_tokens =. tokenizer_eos_g tokenizer
+  NB. tokenizer.ggml.model: 'llama' is SentencePiece (Llama 2, TinyLlama,
+  NB. tinyllamas), anything else byte-level BPE (SmolLM2, Llama 3).
+  if. 'llama' -: 'tokenizer.ggml.model' kv_string kvs_ctx do.
+    tokenizer =. build_spm_tokenizer kvres
+    stop_tokens =. spm_eos tokenizer
+  else.
+    tokenizer =. build_gpt2_tokenizer kvres
+    stop_tokens =. tokenizer_eos_g tokenizer
+  end.
   n_heads_kv =. mi_n_heads_kv mi
   ctx_len =. mi_context_len mi
   block_count =. mi_block_count mi

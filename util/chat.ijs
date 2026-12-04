@@ -178,8 +178,7 @@ spm_tok_bytes =: 3 : 0
   llm_data =. > 0 { y
   token =. > 1 { y
   tokenizer =. spm_llm_tokenizer llm_data
-  vocab =. spm_vocab tokenizer
-  tok_sp (> token { vocab)
+  tok_sp (> token { spm_text tokenizer)
 )
 
 NB. Replace ▁ (U+2581, 3 bytes E2 96 81) with a single space in a token string.
@@ -202,6 +201,7 @@ tok_sp =: 3 : 0
 )
 
 chat_tok_bytes =: 4 : 0
+  if. (x -: 'llama') *. llm_is_spm > 0 { y do. spm_tok_bytes y return. end.
   select. x
   case. 'qwen2';'qwen3';'qwen35';'llama';'granite';'lfm2' do. gpt2_tok_bytes y
   case. 'gemma3';'ernie4_5' do. spm_tok_bytes y
@@ -462,6 +462,19 @@ generate =: 4 : 0
   gen =. L }. output
   arch chat_detokenize (<llm) , <gen
 )
+
+NB. ---- Continue a text, with no chat framing (a base model has no template) ----
+NB. x = llm; y = <text; max_steps; params> as generate. The text and what follows it.
+complete =: 4 : 0
+  llm =. x
+  args =. gen_args y
+  text =. > 0 { args
+  tokens =. llm_tokenize (<llm) , <text
+  stop =. chat_stop_tokens llm
+  output =. llm gen_loop_core (tokens ; '' ; (> 1 { args) ; (> 2 { args) ; (> 3 { args) ; (> 4 { args) ; (> 5 { args) ; <stop)
+  text , llm_detokenize (<llm) , < (# , > tokens) }. output
+)
+
 generate_batch =: 4 : 0
   llm =. x
   args =. gen_args y
@@ -591,7 +604,7 @@ infer =: 4 : 0
     h_b =. > 0 { result_b
     hidden =. > (n_tokens - 1) { h_b
   end.
-  logits =. output_head ((< mi_rms_eps mi) , (<output_norm_w) , (<emb_w) , <hidden)
+  logits =. output_head ((< mi_rms_eps mi) , (<output_norm_w) , (< llm_out_w llm) , <hidden)
   logits =. logits % logit_div
   if. gen_timing_g do. report_prefill (pre_s , n_tokens) end.
   pred_tok =. sample_from ((<temp) , (<k) , (<p) , (<min_p) , <logits)

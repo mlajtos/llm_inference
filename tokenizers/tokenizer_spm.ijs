@@ -31,15 +31,17 @@ spm_llm_tokenizer =: 3 : 0
 
 NB. ---- Build tokenizer from GGUF KV pairs ----
 NB. y = kv_result = <kvs_flat; raw_bytes; count; kv_end_offset>
-NB. Container (11 items):
+NB. Container (13 items):
 NB.   <vocab; eos; sym; scores; sym_sorted; tok_sorted; specials; pre; sym_dict;
-NB.    bos; add_space_prefix>
+NB.    bos; add_space_prefix; add_bos; text>
+NB. text: what a token stands for — the vocabulary, with a byte token
+NB. (token_type 6, written <0xHH>) as its byte.
 build_spm_tokenizer =: 3 : 0
   kvs =. > 0 { y
   raw =. > 1 { y
   vocab =. 'tokenizer.ggml.tokens' kv_string_array (<kvs) , (<raw)
   if. 0 = # vocab do.
-    ('' ; 0 ; '' ; '' ; '' ; '' ; '' ; '' ; '' ; 0 ; 1) return.
+    ('' ; 0 ; '' ; '' ; '' ; '' ; '' ; '' ; '' ; 0 ; 1 ; 1 ; '') return.
   end.
   eos_id =. 'tokenizer.ggml.eos_token_id' kv_uint (<kvs) , (<raw)
   if. eos_id <: 0 do. eos_id =. 2 end.
@@ -63,12 +65,21 @@ build_spm_tokenizer =: 3 : 0
   NB. User-defined tokens (token_type 4: runs of spaces and newlines, html
   NB. tags in gemma3) are whole tokens wherever they stand in the text.
   types =. 'tokenizer.ggml.token_type' kv_array (<kvs) , (<raw)
-  if. tk_len = # types do. specials =. ~. specials , (4 = types) # vocab end.
+  text =. vocab
+  if. tk_len = # types do.
+    specials =. ~. specials , (4 = types) # vocab
+    hex =. '0123456789ABCDEF'
+    for_b. I. 6 = types do.
+      t =. > b { vocab
+      if. (6 = # t) *. '<0x' -: 3 {. t do. text =. (< a. {~ 16 #. hex i. 3 4 { t) b} text end.
+    end.
+  end.
   pre =. 'tokenizer.ggml.pre' kv_string (<kvs) , (<raw)
   bos_id =. 'tokenizer.ggml.bos_token_id' kv_uint (<kvs) , (<raw)
   if. bos_id <: 0 do. bos_id =. 2 end.
   prefix =. 0 ~: 'tokenizer.ggml.add_space_prefix' kv_bool (<kvs) , (<raw)   NB. absent -> true
-  (<vocab) , (<eos_id) , (<sym) , (<scores) , (<sym_sorted) , (<tok_sorted) , (<specials) , (<pre) , (<sd) , (<bos_id) , <prefix
+  add_bos =. 0 ~: 'tokenizer.ggml.add_bos_token' kv_bool (<kvs) , (<raw)      NB. absent -> true
+  (<vocab) , (<eos_id) , (<sym) , (<scores) , (<sym_sorted) , (<tok_sorted) , (<specials) , (<pre) , (<sd) , (<bos_id) , (<prefix) , (<add_bos) , <text
 )
 
 NB. ---- Tokenizer field accessors ----
@@ -84,6 +95,8 @@ spm_specials   =: >@(6&{)
 spm_pre        =: >@(7&{)
 spm_sym_dict   =: >@(8&{)  NB. jsymbol dict for runtime symbol lookup
 spm_bos        =: >@(9&{)
+spm_add_bos    =: >@(11&{) NB. put BOS before the tokens (add_bos_token)
+spm_text       =: >@(12&{) NB. what each token stands for (a byte for a byte token)
 spm_prefix     =: >@(10&{) NB. put a space before the text (add_space_prefix)
 
 NB. ---- Split string into UTF-8 codepoints (boxed) ----
@@ -294,6 +307,13 @@ spm_sp_replace =: 3 : 0
   res
 )
 
+NB. ---- Tokenize with the BOS the vocabulary asks for (add_bos_token) ----
+NB. y = <llm; text>
+spm_tokenize_bos =: 3 : 0
+  tokenizer =. spm_llm_tokenizer spm_input_llm y
+  ((spm_add_bos tokenizer) # < spm_bos tokenizer) , spm_tokenize y
+)
+
 NB. ---- Detokenize: ▁ -> space ----
 NB. y = <llm; tokens>
 spm_detokenize =: 3 : 0
@@ -302,7 +322,7 @@ spm_detokenize =: 3 : 0
   tokens =. > tokens_boxed
   if. 0 = # $ tokens do. tokens =. <tokens end.
   tokenizer =. spm_llm_tokenizer llm_data
-  vocab =. spm_vocab tokenizer
+  vocab =. spm_text tokenizer
   res =. ''
   i =. 0
   while. i < # tokens do.

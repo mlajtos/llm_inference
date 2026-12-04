@@ -110,15 +110,15 @@ llm_tokenize =: 3 : 0
   text =. input_text y
   arch =. llm_arch llm_data
   select. arch
-  case. 'gemma3' do.
-    NB. gemma3 is SentencePiece, with a BOS ahead (add_bos_token)
-    (< spm_bos spm_llm_tokenizer llm_data) , spm_tokenize y
+  case. 'gemma3' do. spm_tokenize_bos y   NB. gemma3 is SentencePiece
   case. 'qwen2'  do. gpt2_tokenize y
   case. 'qwen3'  do. gpt2_tokenize y
   case. 'qwen35' do. gpt2_tokenize y
   case. 'granite' do. gpt2_tokenize y
   case. 'ernie4_5' do. spm_tokenize y
   case. 'llama' do.
+    NB. Llama 2, TinyLlama, tinyllamas: a SentencePiece vocabulary
+    if. llm_is_spm llm_data do. spm_tokenize_bos y return. end.
     tokenizer =. llm_tokenizer llm_data
     tokens =. gpt2_tokenize (<llm_data) , <text
     if. 'llama-bpe' -: tokenizer_pre_g tokenizer do.
@@ -143,7 +143,8 @@ llm_detokenize =: 3 : 0
   case. 'qwen3'  do. gpt2_detokenize y
   case. 'qwen35' do. gpt2_detokenize y
   case. 'granite' do. gpt2_detokenize y
-  case. 'llama'  do. gpt2_detokenize y
+  case. 'llama'  do.
+    if. llm_is_spm llm_data do. spm_detokenize y else. gpt2_detokenize y end.
   case. 'lfm2'   do. gpt2_detokenize y
   case. 'ernie4_5' do. spm_detokenize y
   end.
@@ -211,26 +212,41 @@ lm_head =: 4 : 0
 
 NB. ---- Canonicalize token_embd.weight to the orientation of emb_cols_g ----
 NB. Called once per loader after all_tensors is built. Same bytes, layout
-NB. swapped — no memory doubling. The name stays 'token_embd.weight'.
+NB. swapped — no memory doubling. The names stay. output.weight (a file whose
+NB. output table is not its embedding) is turned the same way.
 emb_canonical =: 3 : 0
   at =. y
   if. 0 = # at do. at return. end.
   if. -. emb_cols_g do. at return. end.   NB. (vocab, emb) is how the GGUF has it
   n =. (# at) % 4
   names =. (4 * i. n) { at
-  idx =. names i. <'token_embd.weight'
-  if. idx < n do.
-    base =. idx * 4
-    td =. > (base + 1) { at
-    dims =. > (base + 2) { at
-    etype =. > (base + 3) { at
-    td_t =. |: td
-    dims_t =. |. dims
-    pre =. base {. at
-    post =. (base + 4) }. at
-    at =. pre , (<'token_embd.weight') , (<td_t) , (<dims_t) , (<etype) , post
+  for_nm. 'token_embd.weight' ; 'output.weight' do.
+    idx =. names i. nm
+    if. idx < n do.
+      base =. idx * 4
+      td =. > (base + 1) { at
+      dims =. > (base + 2) { at
+      etype =. > (base + 3) { at
+      td_t =. |: td
+      dims_t =. |. dims
+      pre =. base {. at
+      post =. (base + 4) }. at
+      at =. pre , nm , (<td_t) , (<dims_t) , (<etype) , post
+    end.
   end.
   at
+)
+
+NB. ---- The output table: output.weight, or the embedding when the file has none ----
+llm_out_w =: 3 : 0
+  w =. 'output.weight' get_tensor_cached_d y
+  if. 0 = # w do. w =. 'token_embd.weight' get_tensor_cached_d y end.
+  w
+)
+
+NB. ---- Is the vocabulary SentencePiece (tokenizer.ggml.model = 'llama')? ----
+llm_is_spm =: 3 : 0
+  'llama' -: , 'tokenizer.ggml.model' kv_get y
 )
 
 NB. ---- mi accessors (per-arch modules extend this) ----
@@ -1174,7 +1190,7 @@ gen_loop_core =: 4 : 0
   NB. and run blocks at cur_pos. All arches share output_head (rms_norm + lm_head).
   NB. Pre-box the generation-invariant args ONCE (output_head/sample_from prefixes,
   NB. llm box) so the per-token loop only boxes the varying piece.
-  oh_pre =. ((< mi_rms_eps mi) , (<output_norm_w) , (<emb_w))
+  oh_pre =. ((< mi_rms_eps mi) , (<output_norm_w) , (< llm_out_w llm))
   sf_pre =. ((<temp) , (<k) , (<p) , (<min_p))
   gen_step =. 0
   gen_s =. 0
@@ -1470,7 +1486,7 @@ gen_loop_batch =: 4 : 0
       hidden =. > 0 { result
     end.
     hidden_n =. rms_norm_rows (rnn_pre , <hidden)
-    logits =. hidden_n lm_head emb_w   NB. (B, vocab)
+    logits =. hidden_n lm_head llm_out_w llm   NB. (B, vocab)
     if. logit_div ~: 1 do. logits =. logits % logit_div end.
     b =. 0
     while. b < B do.
