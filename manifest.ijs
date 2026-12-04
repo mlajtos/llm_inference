@@ -23,7 +23,7 @@ RELEASE=: 'j9.8'
 
 FOLDER=: 'llm/inference'
 
-PLATFORMS=: 'linux'
+PLATFORMS=: 'linux darwin'
 
 DEPENDS=: 0 : 0
 data/dict
