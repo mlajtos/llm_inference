@@ -276,6 +276,16 @@ run_model_test =: 4 : 0
 )
 
 NB. Main test function
+NB. x = model id; y = label. With LLM_OFFLINE set, a model that is not cached
+NB. is left out and named, so the suite runs on the models at hand.
+gguf_model =: 4 : 0
+  if. (-. 0 -: 2!:5 'LLM_OFFLINE') *. -. fexist model_target x do.
+    echo '  SKIPPED ' , y , ': not cached'
+  else.
+    (model_path x) run_model_test y
+  end.
+)
+
 test_gguf =: 3 : 0
   shared_tc =: 0
   shared_pc =: 0
@@ -379,14 +389,14 @@ test_gguf =: 3 : 0
   echo '--- Section 3: Multi-Model Tests ---'
   echo ''
 
-  (model_path 'gemma-3-270m-it') run_model_test 'gemma3-270M-F16'
-  (model_path 'granite-4.0-350m') run_model_test 'granite-4.0-350m-BF16'
-  (model_path 'qwen3-0.6b') run_model_test 'Qwen3-0.6B-BF16'
-  (model_path 'granite-4.0-h-350m') run_model_test 'granite-4.0-h-350m-BF16'
-  (model_path 'qwen3.5-0.8b') run_model_test 'Qwen3.5-0.8B-BF16'
-  (model_path 'ernie-4.5-0.3b') run_model_test 'ERNIE-4.5-0.3B-F16'
-  (model_path 'qwen2.5-coder-0.5b') run_model_test 'Qwen2.5-Coder-0.5B-F16'
-  (model_path 'smollm2-360m') run_model_test 'SmolLM2-360M-F16'
+  'gemma-3-270m-it' gguf_model 'gemma3-270M-F16'
+  'granite-4.0-350m' gguf_model 'granite-4.0-350m-BF16'
+  'qwen3-0.6b' gguf_model 'Qwen3-0.6B-BF16'
+  'granite-4.0-h-350m' gguf_model 'granite-4.0-h-350m-BF16'
+  'qwen3.5-0.8b' gguf_model 'Qwen3.5-0.8B-BF16'
+  'ernie-4.5-0.3b' gguf_model 'ERNIE-4.5-0.3B-F16'
+  'qwen2.5-coder-0.5b' gguf_model 'Qwen2.5-Coder-0.5B-F16'
+  'smollm2-360m' gguf_model 'SmolLM2-360M-F16'
 
   NB. Summary
   echo ''
