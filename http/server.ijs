@@ -17,8 +17,8 @@ NB.    busy loop; sends are synchronous sdsend, no write tracking needed).
 NB.    sdcheck drops the status cell -> <read;write;error>; READ fds at cell 0.
 NB.  - One op per ready fd per cycle: listener -> sdaccept, conn -> sdrecv
 NB.    (4096), accumulate in CBF until h11_complete.
-NB.  - sdaccept -> <0;newfd> | <11;''> EAGAIN; sdrecv -> <0;DATA> | <0;''> EOF
-NB.    | <11;''> EAGAIN.  Inspect error codes directly (never block).
+NB.  - sdaccept -> <0;newfd> | <EAGAIN;''>; sdrecv -> <0;DATA> | <0;''> EOF
+NB.    | <EAGAIN;''>.  Inspect error codes directly (never block).
 NB.
 NB.  Locale: runs in the INFERENCE locale (+ coinsert 'jsocket') so the
 NB.  streaming callback (chat_cb_g -> sse_sender) and chat_completion resolve
@@ -32,6 +32,26 @@ require 'llm/inference/http/protocol'
 require 'llm/inference/http/builders'
 
 stderr=: 1!:2&5
+
+NB. ---- Non-blocking mode and EAGAIN, by platform ----
+NB. ioctl is variadic. On Apple silicon a variadic argument travels on the
+NB. stack, and 15!:0 puts an argument there only from the ninth on, so
+NB. jsocket's sdioctl fails there with EFAULT and the socket stays blocking.
+NB. Six unused arguments fill the registers ahead of the pointer.
+NB. EAGAIN is 35 on macOS and 11 on Linux.
+APPLE_ARM=: (UNAME -: 'Darwin') *. 1 e. 'arm' E. 9!:14 ''
+EAGAIN=: (UNAME -: 'Darwin') { 11 35
+ioctl_pad=: ('"' , (unxlib 'c') , '" ioctl i i x x x x x x x *i')&(15!:0)
+nonblock=: 3 : 0
+  if. APPLE_ARM do.
+    if. 0 ~: 0 pick ioctl_pad y ; FIONBIO ; 0 ; 0 ; 0 ; 0 ; 0 ; 0 ; , 1 do.
+      sdcheck , < sdsockerror ''
+    end.
+  else.
+    sdcheck sdioctl y , FIONBIO , 1
+  end.
+  ''
+)
 say=: 3 : 0
   stderr y , CRLF
 )
@@ -105,7 +125,7 @@ SID =: 'chatcmpl-' , (": created_now '')
 NB. ============================================================
 NB.  addconn fd  ->  register fd, make it NON-BLOCKING, empty buffer.
 addconn =: 3 : 0
-  sdcheck sdioctl y , FIONBIO , 1
+  nonblock y
   CFD=: CFD , y
   CBF=: CBF , <''
   say 'conn open fd=', (": y) , ' total=', (": # CFD)
@@ -611,7 +631,7 @@ onread =: 3 : 0
     end.
   else.
     e=: > 1 { raw
-    if. -. 11 = e do.
+    if. -. EAGAIN = e do.
       oneof y
     end.
   end.
@@ -683,7 +703,7 @@ server_run =: 3 : 0
   LLM =: load_gguf_to_llm_inference_ MODEL
   sdcleanup ''
   SKLISTEN=: 0 pick sdcheck sdsocket ''
-  sdcheck sdioctl SKLISTEN , FIONBIO , 1
+  nonblock SKLISTEN
   sdcheck sdbind SKLISTEN ; AF_INET ; '' ; PORT
   sdcheck sdlisten SKLISTEN , 5 , 1
   say 'listening on port ', (": PORT) , ' SKLISTEN=', (": SKLISTEN)
