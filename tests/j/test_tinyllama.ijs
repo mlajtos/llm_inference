@@ -48,6 +48,24 @@ section_header 'Text'
 story =: 'Once upon a time, there was a little girl named Lily. She loved to play outside in the park. One day, she saw a big, red ball.'
 assert_test (story -: llm complete 'Once upon a time' ; 40 ; < greedy) ; 'complete writes llama2.c''s story'
 
+section_header 'Batch, chunks and a growing cache'
+prompts =: 'Once upon a time, there was a little girl named Lily. She loved to play outside in the park.' ; 'Once upon a time' ; 'The dog'
+alone =: 3 : 'llm complete y ; 30 ; < greedy'
+texts =: alone each prompts
+assert_test (texts -: llm complete_batch prompts ; 30 ; < greedy) ; 'a batch writes what each text writes alone'
+NB. the prompt read 8 tokens at a time into a cache that starts at 8 positions
+prefill_chunk_sz =: 8
+KV_START =: 8
+kv_meta =: ''
+assert_test (texts -: alone each prompts) ; 'read in chunks of 8, cache from 8 positions: the same texts'
+assert_test (8 < > 1 { kv_meta) ; 'the cache grew'
+kv_meta =: ''
+assert_test (texts -: llm complete_batch prompts ; 30 ; < greedy) ; 'and the same in a batch'
+assert_test (8 < > 1 { kv_meta) ; 'the cache of the batch grew'
+prefill_chunk_sz =: 256
+KV_START =: 256
+kv_meta =: ''
+
 section_header 'Output table'
 NB. With the rows of output.weight in reverse order the model must write
 NB. token 511 - t where it wrote t: the scores come from output.weight,

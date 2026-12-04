@@ -619,6 +619,7 @@ qw35_run_blocks_b =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve start_pos + {. $ state
   NB. SSM recurrent state: fresh prefill zeroes it (start_pos=0); resume keeps it.
   if. 0 = start_pos do.
     rs_create ((<18) , (<3) , (<6144) , (<128) , <16)
@@ -894,6 +895,7 @@ qw35_run_blocks_bd =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve 1 + >./ , pos
   NB. SSM recurrent state created during prefill (qw35_run_blocks_b start_pos=0);
   NB. for decode it must exist with the batch dimension. If absent, allocate it.
   if. 0 = # rs_meta do.
@@ -1111,7 +1113,7 @@ qw35_attention_bp =: 4 : 0
     win =. pos_b + c
     mask_2d =. (pos_b + i. c) </ i. win
     if. 0 < # lens do.
-      mask_2d =. mask_2d +. ((i. win) >: b { lens)
+      mask_2d =. mask_2d +."1 (i. win) >: b { lens
     end.
     scores2 =. ((n_heads_kv, (n_groups*c), head_dim) $ , (1 0 2 |: (b { Q))) (+/ .* "2) (1 2 0 |: ((win, n_heads_kv, head_dim) $ , ((base_b + i. win) { k_cache_g)))
     scores2 =. scores2 -"2 (((n_groups * c), win) $ , (2 0 1 |: (mask_2d (*/) (n_groups $ 1))) * 1e9)
@@ -1290,6 +1292,7 @@ qw35_run_blocks_bp =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve (>./ , pos) + 1 { $ state
   NB. SSM recurrent state: batched prefill needs it (rs_batch_g = kv_batch_g = B).
   if. 0 = # rs_meta do.
     rs_create ((<18) , (<3) , (<6144) , (<128) , <16)

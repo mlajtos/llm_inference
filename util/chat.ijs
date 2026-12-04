@@ -503,6 +503,7 @@ generate_batch =: 4 : 0
   stop =. chat_stop_tokens llm
   kv_batch_g =: B
   output =. llm gen_loop_batch (prompts_tok ; max_steps ; temp ; k ; p ; min_p ; <stop)
+  kv_batch_g =: 1
   answers =. ''
   i =. 0
   while. i < B do.
@@ -512,6 +513,19 @@ generate_batch =: 4 : 0
     i =. i + 1
   end.
   answers
+)
+
+NB. ---- Continue several texts at once, with no chat framing ----
+NB. x = llm; y = <texts; max_steps; params>. Each text and what follows it.
+complete_batch =: 4 : 0
+  llm =. x
+  args =. gen_args y
+  texts =. > 0 { args
+  toks =. 3 : ', > llm_tokenize y' each (< < llm) ,each < each texts
+  kv_batch_g =: # texts
+  output =. llm gen_loop_batch (toks ; (> 1 { args) ; (> 2 { args) ; (> 3 { args) ; (> 4 { args) ; (> 5 { args) ; < chat_stop_tokens llm)
+  kv_batch_g =: 1
+  texts ,each 3 : 'llm_detokenize y' each (< < llm) ,each < each (# each toks) }.each , each output
 )
 NB. ---- Simple wrappers (greedy defaults) ----
 NB. llm generate_simple (text ; max_steps)

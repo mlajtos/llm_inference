@@ -1,8 +1,10 @@
 NB. ================================================================
 NB. KV Cache — transformer KV cache management
-NB. Representation: PRE-ALLOCATED flat arrays, one per kind, aligned with
-NB. llama.cpp's kv-cache (allocate once per context, write in place; reset
-NB. between generations). J's in-place amend fires only for a refcount-1
+NB. Representation: flat arrays, one per kind, written in place and reset
+NB. between generations. They hold KV_START positions at first and double
+NB. as the text grows (kv_reserve), up to the context (kv_limit_g): memory
+NB. follows the length of the text, not the model's maximum context.
+NB. J's in-place amend fires only for a refcount-1
 NB. noun with a SIMPLE selector, so the cache is ONE flat array per kind
 NB. (no per-layer boxes — unboxing a boxed layer makes a second ref and the
 NB. amend copies the whole layer):
@@ -11,7 +13,10 @@ NB.              K, row-major; layer stride = kv_batch_g*eff_seq, sequence
 NB.              stride = eff_seq (per-layer, B sequences contiguous),
 NB.              position stride = n_kv*hd
 NB.   v_cache_g = same for V.
-NB.   kv_meta    = <n_layers; eff_seq; n_heads_kv; head_dim>  (4 items)
+NB.   kv_meta    = <n_layers; eff_seq; n_heads_kv; head_dim>  (4 items);
+NB.              eff_seq is the positions ALLOCATED now (the stride), read
+NB.              when used: kv_reserve changes it
+NB.   kv_limit_g = the most positions the cache may hold (the context)
 NB.   kv_batch_g = parallel sequences in the cache (default 1; batched decode
 NB.              sets it before kv_create — seq base = (layer*kv_batch_g + seq))
 NB.   kv_pos_g   = current used length (max across sequences)
@@ -42,12 +47,14 @@ kv_max_seq_g =: _1     NB. context override (default _1 = model max context)
 kv_batch_g =: 1        NB. parallel sequences in the cache (batched decode)
 kv_batch_alloc_g =: 1  NB. the kv_batch_g the buffer was allocated for
 kv_seq_g =: 0          NB. default sequence for 4-item calls (batched prefill sets it)
+kv_limit_g =: 0        NB. the most positions the cache may grow to
+KV_START =: 256        NB. positions allocated at first
 
 NB. ---- Create/reset KV cache ----
 NB. y = <n_layers; max_seq; n_heads_kv; head_dim>
-NB. Allocates the flat buffers ONCE per session (eff_seq = min(max_seq,
-NB. kv_max_seq_g), B = kv_batch_g); a repeat call with identical dims + batch
-NB. just resets kv_pos_g (session-persistent — no realloc per generate).
+NB. The limit is min(max_seq, kv_max_seq_g); the buffers start at KV_START
+NB. positions (B = kv_batch_g). A repeat call with identical dims + limit +
+NB. batch just resets kv_pos_g and keeps the buffers as large as they grew.
 NB. Returns ''.
 kv_create =: 3 : 0
   n_layers =. > 0 { y
@@ -61,16 +68,45 @@ kv_create =: 3 : 0
   NB. ctx=262144) exceed it at full ctx (the full-ctx K/V is ~3.2B elements).
   eff_seq =. eff_seq <. (<. (2^31) % (n_layers * kv_batch_g * (n_heads_kv * head_dim)))
   if. -. '' -: kv_meta do.
-    if. (n_layers = > 0 { kv_meta) *. (eff_seq = > 1 { kv_meta) *. (n_heads_kv = > 2 { kv_meta) *. (head_dim = > 3 { kv_meta) *. (kv_batch_alloc_g = kv_batch_g) do.
+    if. (n_layers = > 0 { kv_meta) *. (eff_seq = kv_limit_g) *. (n_heads_kv = > 2 { kv_meta) *. (head_dim = > 3 { kv_meta) *. (kv_batch_alloc_g = kv_batch_g) do.
       kv_pos_g =: 0
       '' return.
     end.
   end.
-  kv_meta =: (<n_layers) , (<eff_seq) , (<n_heads_kv) , (<head_dim)
-  k_cache_g =: ((n_layers * kv_batch_g * eff_seq) , (n_heads_kv * head_dim)) $ 0.0
-  v_cache_g =: ((n_layers * kv_batch_g * eff_seq) , (n_heads_kv * head_dim)) $ 0.0
+  kv_limit_g =: eff_seq
+  cap =. eff_seq <. KV_START
+  kv_meta =: (<n_layers) , (<cap) , (<n_heads_kv) , (<head_dim)
+  k_cache_g =: ((n_layers * kv_batch_g * cap) , (n_heads_kv * head_dim)) $ 0.0
+  v_cache_g =: ((n_layers * kv_batch_g * cap) , (n_heads_kv * head_dim)) $ 0.0
   kv_batch_alloc_g =: kv_batch_g
   kv_pos_g =: 0
+  ''
+)
+
+NB. ---- Room for y positions ----
+NB. Does nothing while y positions fit. Otherwise the buffers at least double
+NB. (never past kv_limit_g) and every layer's rows move to the new stride.
+NB. Called before a write by whoever knows how far it reaches: kv_write,
+NB. kv_write_rows and the *_run_blocks verbs. Returns ''.
+kv_reserve =: 3 : 0
+  if. 0 = # kv_meta do. '' return. end.
+  cap =. > 1 { kv_meta
+  if. y <: cap do. '' return. end.
+  new =. kv_limit_g <. y >. 2 * cap
+  if. new <: cap do. '' return. end.
+  blocks =. (> 0 { kv_meta) * kv_batch_alloc_g
+  width =. (> 2 { kv_meta) * > 3 { kv_meta
+  nk =. ((blocks * new) , width) $ 0.0
+  nv =. ((blocks * new) , width) $ 0.0
+  for_b. i. blocks do.
+    from =. (b * cap) + i. cap
+    to =. (b * new) + i. cap
+    nk =. (from { k_cache_g) to} nk
+    nv =. (from { v_cache_g) to} nv
+  end.
+  k_cache_g =: nk
+  v_cache_g =: nv
+  kv_meta =: (< new) 1} kv_meta
   ''
 )
 
@@ -82,6 +118,7 @@ kv_write =: 3 : 0
   pos =. > 1 { y
   seq =. kv_seq_g
   if. 4 < # y do. seq =. > 4 { y end.
+  kv_reserve pos + 1
   base =. (((> 0 { y) * kv_batch_g) + seq) * (> 1 { kv_meta)
   k_cache_g =: (, > 2 { y) ((base + pos))} k_cache_g
   v_cache_g =: (, > 3 { y) ((base + pos))} v_cache_g
@@ -101,6 +138,7 @@ kv_write_rows =: 3 : 0
   if. 4 < # y do. seq =. > 4 { y end.
   L =. {. $ rows
   rows =. (L , ((> 2 { kv_meta) * (> 3 { kv_meta))) $ , rows
+  kv_reserve start + L
   base =. ((layer * kv_batch_g) + seq) * (> 1 { kv_meta)
   idx =. base + start + i. L
   if. kind = 0 do.
@@ -129,7 +167,7 @@ kv_read =: 3 : 0
   (<k_rows) , (<v_rows)
 )
 
-NB. ---- Reset KV cache to empty (keeps the buffer; no realloc) ----
+NB. ---- Reset KV cache to empty (keeps the buffer, as large as it grew) ----
 NB. Stale rows beyond kv_pos_g are never read (every position is written
 NB. before it is read in a fresh prefill + generation). Returns ''.
 kv_reset =: 3 : 0
@@ -259,6 +297,9 @@ NB. created lazily by kv_create (which reads the mirror).
 llm_kv_bind =: 3 : 0
   llm =. y
   kv_meta =: ''
+  k_cache_g =: ''
+  v_cache_g =: ''
+  kv_limit_g =: 0
   kv_pos_g =: 0
   kv_batch_g =: 1
   kv_seq_g =: 0

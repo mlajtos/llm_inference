@@ -1,9 +1,11 @@
 NB. ================================================================
 NB. KV Cache Test Suite — tests kv_create, kv_write, kv_write_rows,
 NB. kv_read, kv_reset (monadic, persistent kv_cache_g global)
-NB. Cache: PRE-ALLOCATED flat arrays, one per kind —
-NB. k_cache_g/v_cache_g: (n_layers*eff_seq, n_heads_kv*head_dim). kv_pos_g
-NB. tracks the used length; kv_reset reuses the buffer (no realloc).
+NB. Cache: flat arrays, one per kind —
+NB. k_cache_g/v_cache_g: (n_layers*eff_seq, n_heads_kv*head_dim), eff_seq the
+NB. positions allocated: KV_START at first, doubled by kv_reserve as the text
+NB. grows, never past the context. kv_pos_g tracks the used length; kv_reset
+NB. reuses the buffer (no realloc).
 NB. ================================================================
 
 coclass 'inference'
@@ -28,20 +30,20 @@ test_kv_cache =: 3 : 0
   NB. Basic create (2 layers, 512 seq, 1 kv head, 256 hd)
   tc =. tc + 1
   kv_create ((<2) , (<512) , (<1) , (<256))
-  if. (4 -: # kv_meta) *. (1024 256 -: $ k_cache_g) *. (1024 256 -: $ v_cache_g) do.
+  if. (4 -: # kv_meta) *. (512 256 -: $ k_cache_g) *. (512 256 -: $ v_cache_g) *. 512 = kv_limit_g do.
     pc =. pc + 1
-    echo 'PASS: kv_create sets kv_meta (4), flat k_cache_g/v_cache_g (1024,256)'
+    echo 'PASS: kv_create sets kv_meta (4), flat k_cache_g/v_cache_g (512,256) = 2 layers * KV_START'
   else.
     fc =. fc + 1
     fl =. fl , 'kv_create sets globals', LF
     echo 'FAIL: kv_create sets globals'
   end.
 
-  NB. Flat buffer shape = (n_layers*eff_seq, n_heads_kv*head_dim) = (1024, 256)
+  NB. Flat buffer shape = (n_layers*eff_seq, n_heads_kv*head_dim) = (512, 256)
   tc =. tc + 1
-  if. (1024 256 -: $ k_cache_g) do.
+  if. (512 256 -: $ k_cache_g) do.
     pc =. pc + 1
-    echo 'PASS: flat buffer shape (1024,256)'
+    echo 'PASS: flat buffer shape (512,256)'
   else.
     fc =. fc + 1
     fl =. fl , 'buffer shape', LF
@@ -327,6 +329,82 @@ test_kv_cache =: 3 : 0
     echo 'PASS: batch change reallocates (20,4)'
   else. fc =. fc + 1
     fl =. fl , 'batch change realloc', LF; echo 'FAIL: batch change realloc'; echo '  got: '; echo $ k_cache_g end.
+
+  NB. ================================================================
+  echo '--- Section 9: Growth (kv_reserve) ---'
+  echo ''
+
+  NB. 3 layers, context 1000, 2 sequences: 256 positions at first
+  kv_batch_g =: 2
+  kv_create ((<3) , (<1000) , (<1) , (<4))
+  tc =. tc + 1
+  if. (1536 4 -: $ k_cache_g) *. (256 = > 1 { kv_meta) *. 1000 = kv_limit_g do. pc =. pc + 1
+    echo 'PASS: a context of 1000 starts at 256 positions'
+  else. fc =. fc + 1
+    fl =. fl , 'growth start', LF
+    echo 'FAIL: growth start'
+  end.
+
+  NB. a row per (layer, seq, pos) with a number of its own
+  val =. 4 : '(1 4 $ (1000 * x) + y)'
+  for_layer. i. 3 do. for_seq. i. 2 do. for_pos. 0 100 255 do.
+    kv_write ((<layer) , (<pos) , (< ((10 * layer) + seq) val pos) , (< - ((10 * layer) + seq) val pos) , (<seq))
+  end. end. end.
+
+  NB. position 256 does not fit: the buffers double, the rows keep their places
+  kv_write ((<2) , (<256) , (< 21 val 256) , (< - 21 val 256) , (<1))
+  tc =. tc + 1
+  if. (3072 4 -: $ k_cache_g) *. (3072 4 -: $ v_cache_g) *. 512 = > 1 { kv_meta do. pc =. pc + 1
+    echo 'PASS: a write at position 256 doubles the buffers to 512'
+  else. fc =. fc + 1
+    fl =. fl , 'growth doubles', LF
+    echo 'FAIL: growth doubles'
+  end.
+
+  ok =. 1
+  for_layer. i. 3 do. for_seq. i. 2 do.
+    r =. kv_read ((<layer) , (<255) , (<seq))
+    want =. , ((10 * layer) + seq) val"0 ] 0 100 255
+    ok =. ok *. (want -: , 0 100 255 { > 0 { r) *. (- want) -: , 0 100 255 { > 1 { r
+  end. end.
+  r =. kv_read ((<2) , (<256) , (<1))
+  ok =. ok *. (, 21 val 256) -: , 256 { > 0 { r
+  tc =. tc + 1
+  if. ok do. pc =. pc + 1
+    echo 'PASS: every layer and sequence reads back what it held'
+  else. fc =. fc + 1
+    fl =. fl , 'growth keeps rows', LF
+    echo 'FAIL: growth keeps rows'
+  end.
+
+  NB. rows that reach position 900: doubling would pass the context, so 1000
+  kv_write_rows ((<0) , (<0) , (<600) , (< 300 1 4 $ 7) , (<0))
+  tc =. tc + 1
+  if. (1000 = > 1 { kv_meta) *. (6000 4 -: $ k_cache_g) *. (7 7 7 7 -: , 899 { > 0 { kv_read ((<0) , (<899) , (<0))) do. pc =. pc + 1
+    echo 'PASS: kv_write_rows reserves the rows it writes, up to the context (1000)'
+  else. fc =. fc + 1
+    fl =. fl , 'growth rows', LF
+    echo 'FAIL: growth rows'
+  end.
+  kv_reserve 5000
+  tc =. tc + 1
+  if. (1000 = > 1 { kv_meta) *. 6000 4 -: $ k_cache_g do. pc =. pc + 1
+    echo 'PASS: the buffers stop at the context'
+  else. fc =. fc + 1
+    fl =. fl , 'growth limit', LF
+    echo 'FAIL: growth limit'
+  end.
+
+  NB. the same model again: reset, the buffers stay as large as they grew
+  kv_create ((<3) , (<1000) , (<1) , (<4))
+  tc =. tc + 1
+  if. (0 = kv_pos_g) *. 6000 4 -: $ k_cache_g do. pc =. pc + 1
+    echo 'PASS: kv_create with the same sizes keeps the grown buffers'
+  else. fc =. fc + 1
+    fl =. fl , 'growth kept', LF
+    echo 'FAIL: growth kept'
+  end.
+  kv_batch_g =: 1
 
   NB. ================================================================
   suite_time =. 6!:1 '' - suite_start

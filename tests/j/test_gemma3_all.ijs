@@ -231,7 +231,7 @@ test_gemma3 =: 3 : 0
 
   tc =. tc + 1
   kv_create ((<18)) , ((<512)) , ((<1)) , ((<256))
-  if. (4 -: # kv_meta) *. (9216 256 -: $ k_cache_g) *. (9216 256 -: $ v_cache_g) do. pc =. pc + 1
+  if. (4 -: # kv_meta) *. (4608 256 -: $ k_cache_g) *. (4608 256 -: $ v_cache_g) do. pc =. pc + 1
     echo 'PASS: kv_create shape'
   else. fc =. fc + 1
     fl =. fl , 'kv_create shape', LF; echo 'FAIL: kv_create shape'; echo '  got: '; echo $ k_cache_g end.

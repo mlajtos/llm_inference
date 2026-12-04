@@ -382,6 +382,7 @@ gem3_run_blocks_b =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve start_pos + {. $ state
 
    b =. 0
    block_data_list =. llm_block_data llm
@@ -485,7 +486,7 @@ gem3_attention_bp =: 4 : 0
     if. swa_l <: 0 do. mask_swa =. (c, win) $ 0 end.
     mask_2d =. mask_future +. mask_swa
     if. 0 < # lens do.
-      mask_2d =. mask_2d +. ((i. win) >: b { lens)
+      mask_2d =. mask_2d +."1 (i. win) >: b { lens
     end.
     NB. Fused mask (c,win) -> (c*nh*nk, win) [t,g,j] row order g = h*nk+k
     scores_f =. scores_f - (((c * n_heads * n_heads_kv) , win) $ , ((0 2 1) |: (mask_2d (*/) ((n_heads * n_heads_kv) $ 1))) * 1e9)
@@ -554,6 +555,7 @@ gem3_run_blocks_bp =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve (>./ , pos) + 1 { $ state
   NB. RoPE cos/sin tables + expansions are layer-invariant (identical across
   NB. layers; depend only on pos) — compute ONCE per chunk, thread through.
   B =. {. $ state
@@ -733,6 +735,7 @@ gem3_run_blocks_bd =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve 1 + >./ , pos
   NB. RoPE cos/sin tables + expansions are layer-invariant (identical across
   NB. layers; depend only on pos) — compute ONCE per step, thread through.
   B =. {. $ state
@@ -806,6 +809,7 @@ gem3_run_blocks =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve 1 + >./ , pos
 
    b =. 0
    block_data_list =. llm_block_data llm

@@ -255,6 +255,7 @@ llama_run_blocks =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve 1 + >./ , pos
   b =. 0
   block_data_list =. llm_block_data llm
   NB. (<pos), (<mi), + the hoisted mi values are layer-invariant — box once, reuse.
@@ -281,6 +282,7 @@ llama_run_blocks_b =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve start_pos + {. $ state
   NB. RoPE tables are per-model and identical across layers (freq is model
   NB. level): compute the cos/sin tables + expansions ONCE per chunk and thread
   NB. through the layer loop, instead of recomputing them in every layer.
@@ -480,7 +482,7 @@ llama_attention_bp =: 4 : 0
     if. 0 < # lens do.
       NB. Exclude padding keys (positions >= lens[b]) so padded sequences do
       NB. not attend to their own padding.
-      mask_2d =. mask_2d +. ((i. win) >: b { lens)
+      mask_2d =. mask_2d +."1 (i. win) >: b { lens
     end.
     scores2 =. ((n_heads_kv, (n_groups*c), head_dim) $ , (1 0 2 |: (b { Q))) (+/ .* "2) (1 2 0 |: ((win, n_heads_kv, head_dim) $ , ((base_b + i. win) { k_cache_g)))   NB. (n_kv, groups*c, win)
     scores2 =. scores2 -"2 (((n_groups * c), win) $ , (2 0 1 |: (mask_2d (*/) (n_groups $ 1))) * 1e9)
@@ -532,6 +534,7 @@ llama_run_blocks_bd =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve 1 + >./ , pos
   NB. RoPE cos/sin tables + expansions are layer-invariant (depend only on
   NB. pos) — compute ONCE per step, thread through (mirror run_blocks_b).
   B =. {. $ state
@@ -600,6 +603,7 @@ llama_run_blocks_bp =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve (>./ , pos) + 1 { $ state
   NB. RoPE cos/sin tables + expansions are layer-invariant (depend only on
   NB. pos) — compute ONCE per chunk, thread through (mirror run_blocks_b).
   B =. {. $ state

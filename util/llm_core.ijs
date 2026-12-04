@@ -565,6 +565,7 @@ qwen_run_blocks =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve 1 + >./ , pos
   b =. 0
   block_data_list =. llm_block_data llm
   bf_pre =. ((<pos) , (<mi) , (<rms_eps) , (<cos_tab) , (<sin_tab))
@@ -665,6 +666,7 @@ qwen_run_blocks_b =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve start_pos + {. $ state
   L =. {. $ x
   half =. <. head_dim % 2
   cos_all =. (start_pos + i. L) { mi_cos_tab mi
@@ -795,6 +797,7 @@ qwen_run_blocks_bd =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve 1 + >./ , pos
   B =. {. $ state
   half =. <. head_dim % 2
   cos_all =. pos { mi_cos_tab mi
@@ -885,7 +888,7 @@ qwen_attention_bp =: 4 : 0
     win =. pos_b + c
     mask_2d =. (pos_b + i. c) </ i. win
     if. 0 < # lens do.
-      mask_2d =. mask_2d +. ((i. win) >: b { lens)
+      mask_2d =. mask_2d +."1 (i. win) >: b { lens
     end.
     scores2 =. ((n_heads_kv, (n_groups*c), head_dim) $ , (1 0 2 |: (b { Q))) (+/ .* "2) (1 2 0 |: ((win, n_heads_kv, head_dim) $ , ((base_b + i. win) { k_cache_g)))
     scores2 =. scores2 -"2 (((n_groups * c), win) $ , (2 0 1 |: (mask_2d (*/) (n_groups $ 1))) * 1e9)
@@ -937,6 +940,7 @@ qwen_run_blocks_bp =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve (>./ , pos) + 1 { $ state
   B =. {. $ state
   c =. 1 { $ state
   half =. <. head_dim % 2

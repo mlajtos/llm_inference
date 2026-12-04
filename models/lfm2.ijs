@@ -426,6 +426,7 @@ lf2_run_blocks_b =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve start_pos + {. $ state
   NB. Shortconv state: fresh prefill zeroes it (start_pos=0); resume keeps it.
   if. 0 = start_pos do.
     lf2_conv_create ((<lf2_n_conv_g) , (<2) , (<emb_len))
@@ -543,7 +544,7 @@ lf2_attention_bp =: 4 : 0
     win =. pos_b + c
     mask_2d =. (pos_b + i. c) </ i. win
     if. 0 < # lens do.
-      mask_2d =. mask_2d +. ((i. win) >: b { lens)
+      mask_2d =. mask_2d +."1 (i. win) >: b { lens
     end.
     scores2 =. ((n_heads_kv, (n_groups*c), head_dim) $ , (1 0 2 |: (b { Q))) (+/ .* "2) (1 2 0 |: ((win, n_heads_kv, head_dim) $ , ((base_b + i. win) { k_cache_g)))
     scores2 =. scores2 -"2 (((n_groups * c), win) $ , (2 0 1 |: (mask_2d (*/) (n_groups $ 1))) * 1e9)
@@ -666,6 +667,7 @@ lf2_run_blocks_bp =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve (>./ , pos) + 1 { $ state
   NB. Shortconv state: fresh prefill zeroes it (per-sequence batch cache)
   lf2_conv_create ((<lf2_n_conv_g) , (<2) , (<emb_len))
   NB. RoPE cos/sin tables + expansions are layer-invariant (depend only on
@@ -878,6 +880,7 @@ lf2_run_blocks_bd =: 4 : 0
   if. 0 = # kv_meta do.
     kv_create ((<block_count) , (<ctx_len) , (<n_heads_kv) , (<head_dim))
   end.
+  kv_reserve 1 + >./ , pos
   NB. Conv cache created during prefill (lf2_run_blocks_b, start_pos=0); for
   NB. decode it must exist with the batch dimension. If absent (direct decode),
   NB. allocate it.
