@@ -4,7 +4,7 @@ NB.  OpenAI-compatible POST /v1/chat/completions endpoint, driven by
 NB.  OUR llm_inference (real generation: plain + streamed SSE).
 NB.  Molded from reference/j-http-handoff/server.ijs (the mock).
 NB.
-NB.  run:  ~/j9.8/bin/jconsole http/server.ijs [MODEL]   (listens 8790)
+NB.  run:  ~/j9.8/bin/jconsole http/run.ijs [MODEL]   (listens 8790)
 NB.  shell helper:  scripts/llm_server.sh [MODEL]
 NB.
 NB.  CONCURRENCY MODEL (from the handoff, proven):
@@ -58,7 +58,7 @@ NB. EOF/FIN would otherwise close the connection before the flush).  Dropped in
 NB. rmconn when the fd is closed.
 BUF_FD=: 0 # 0
 
-NB. ---- Model (first ARGV arg or default) + boot-time response id/created ----
+NB. ---- Model name (first ARGV arg or default); server_run loads it into LLM ----
 get_model =: 3 : 0
   mdl =. 'qwen3-0.6b'
   if. 3 <: #ARGV do.
@@ -68,7 +68,6 @@ get_model =: 3 : 0
   mdl
 )
 MODEL =: get_model ''
-LLM =: load_gguf_to_llm_inference_ MODEL
 
 NB. ---- Pure-J unix epoch (no shell; local time treated as UTC) ----
 NB. OpenAI `created` is unix seconds; compute from 6!:0 'YYYY-MM-DD hh:mm:ss'
@@ -681,6 +680,7 @@ NB.  (defines verbs only); launching is an explicit call so a second load
 NB.  never re-binds the socket (double-load was causing EADDRINUSE).  The
 NB.  entry point (http/run.ijs / scripts/llm_server.sh) calls server_run ''.
 server_run =: 3 : 0
+  LLM =: load_gguf_to_llm_inference_ MODEL
   sdcleanup ''
   SKLISTEN=: 0 pick sdcheck sdsocket ''
   sdcheck sdioctl SKLISTEN , FIONBIO , 1

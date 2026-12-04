@@ -216,6 +216,11 @@ dl =: 3 : 0      NB. y = <url; target>
   target
 )
 
+NB. --- LLM_OFFLINE in the environment: a model not cached is an error, not a download ---
+offline_check =: 3 : 0
+  ('model not cached (LLM_OFFLINE is set): ' , y) assert 0 -: 2!:5 'LLM_OFFLINE'
+)
+
 NB. --- resolve a spec to a local file (download if needed) ---
 NB. Feedback: direct paths echo the path as passed; catalog/HF/URL specs echo
 NB. the cached target, or announce the download before fetching.
@@ -228,6 +233,7 @@ model_path =: 3 : 0
   end.
   target =. model_target spec
   if. -. fexist target do.
+    offline_check target
     url =. dl_url spec
     echo 'downloading model: ' , spec
     echo '  ' , url
@@ -283,6 +289,7 @@ model_file =: 3 : 0      NB. y = <id; role>
   'owner repo' =. split_owner (cat_repo id)
   target =. jpath ('~models/' , owner , '/' , repo , '/' , file)
   if. -. fexist target do.
+    offline_check target
     url =. 'https://huggingface.co/' , owner , '/' , repo , '/resolve/main/' , file
     dl (url ; target)
     ('download failed: ' , url) assert fexist target

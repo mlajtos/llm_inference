@@ -17,6 +17,12 @@ JINSTALL="$( "$SCRIPT_DIR/jfind.sh" )"
 J="${JCONSOLE:-$JINSTALL/bin/jconsole}"
 cd "$SCRIPT_DIR/.."
 
+# Exit 3: the linter is not installed (the test runner reports lint as skipped).
+if [ ! -f "$JINSTALL/addons/tmcguire/jlinter/jlinter.ijs" ]; then
+  echo "lint: addons/tmcguire/jlinter is not installed (github.com/tmcguirefl/jlinter, needs debug/lint)"
+  exit 3
+fi
+
 # Fresh-install the runtime files before load-probing: lint_all.ijs probes the
 # checkout files, but inference.ijs resolves require 'llm/inference/...' against
 # ~addons, so a stale install makes the load-probe gate misleading.
@@ -28,6 +34,6 @@ lint_all_z_ ''
 EOFILE
 )
 echo "$out"
-code=$(echo "$out" | grep -oP 'lint exit:\s+\K[0-9]+' | tail -1 || true)
+code=$(echo "$out" | sed -nE 's/.*lint exit:[[:space:]]+([0-9]+).*/\1/p' | tail -1)
 code=${code:-1}
 exit "$code"

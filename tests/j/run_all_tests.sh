@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # Master test runner - fresh J process per suite, unified report with timing
+#   run_all_tests.sh                 every suite
+#   run_all_tests.sh gemma kernels   suites whose name or file holds a word
+#   LLM_OFFLINE=1 run_all_tests.sh   no downloads: a suite that needs a model
+#                                    not in ~user/models is reported as skipped
 set -euo pipefail
 
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -26,25 +30,47 @@ echo ""
 
 TOTAL_TC=0 TOTAL_PC=0 TOTAL_FC=0
 TOTAL_TIME=0
-declare -A RESULTS
-declare -A TIMINGS
+TOTAL_SKIP=0
+# One "name<TAB>total<TAB>pass<TAB>fail<TAB>time" row per suite (bash 3.2 on
+# macOS has no associative arrays).
+ROWS=()
+ONLY=("$@")
+
+# Milliseconds since the epoch (BSD date has no %N).
+now_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'; }
+
+# The last number after "Label:" in the text on stdin (BSD grep has no -P).
+last_count() { sed -nE "s/.*($1):[[:space:]]+([0-9]+).*/\2/p" | tail -1; }
+
+# Is this suite asked for? With no words on the command line, all are.
+wanted() {
+  [ "${#ONLY[@]}" -eq 0 ] && return 0
+  local hay word
+  hay="$(printf '%s %s' "$1" "$(basename "$2")" | tr '[:upper:]' '[:lower:]')"
+  for word in "${ONLY[@]}"; do
+    word="$(printf '%s' "$word" | tr '[:upper:]' '[:lower:]')"
+    case "$hay" in *"$word"*) return 0 ;; esac
+  done
+  return 1
+}
 
 run_suite() {
   local name="$1" file="$2"
   local output tc pc fc suite_time
-  local start_time=$(date +%s%N)
+  wanted "$name" "$file" || return 0
+  local start_time=$(now_ms)
   
   output=$($J <<EOFILE 2>&1
 load '$file'
 EOFILE
   )
-  local end_time=$(date +%s%N)
-  suite_time=$(( (end_time - start_time) / 1000000 ))  # ms → ms
+  local end_time=$(now_ms)
+  suite_time=$(( end_time - start_time ))
   
   # Parse summary - handles both harness format and inline format
-  tc=$(echo "$output" | grep -oP '(Total|total):\s+\K[0-9]+' | tail -1 || echo 0)
-  pc=$(echo "$output" | grep -oP '(Pass|Passed):\s+\K[0-9]+' | tail -1 || echo 0)
-  fc=$(echo "$output" | grep -oP '(Fail|Failed):\s+\K[0-9]+' | tail -1 || echo 0)
+  tc=$(echo "$output" | last_count 'Total|total')
+  pc=$(echo "$output" | last_count 'Pass|Passed')
+  fc=$(echo "$output" | last_count 'Fail|Failed')
   tc=${tc:-0}; pc=${pc:-0}; fc=${fc:-0}
 
   echo "$output"
@@ -61,7 +87,11 @@ EOFILE
 
   # A suite that ran 0 tests almost certainly crashed before its summary
   # (error output has no Total line) — treat it as a failure, not "OK 0/0".
-  if [ "$tc" -eq 0 ]; then
+  if [ "$tc" -eq 0 ] && echo "$output" | grep -q 'model not cached'; then
+    time_str="skipped"
+    TOTAL_SKIP=$((TOTAL_SKIP + 1))
+    echo "  SKIPPED $name: its model is not cached (LLM_OFFLINE is set)"
+  elif [ "$tc" -eq 0 ]; then
     fc=1
     echo "  WARNING $name: no tests executed (possible crash)"
   elif [ "$fc" -gt 0 ]; then
@@ -71,8 +101,7 @@ EOFILE
   fi
   echo ""
 
-  RESULTS[$name]="$tc:$pc:$fc"
-  TIMINGS[$name]="$time_str"
+  ROWS+=("$name"$'\t'"$tc"$'\t'"$pc"$'\t'"$fc"$'\t'"$time_str")
   TOTAL_TC=$((TOTAL_TC + tc))
   TOTAL_PC=$((TOTAL_PC + pc))
   TOTAL_FC=$((TOTAL_FC + fc))
@@ -129,12 +158,11 @@ echo "################################################################"
 echo ""
 printf "  %-25s %6s %6s %6s %8s\n" "Suite" "Total" "Pass" "Fail" "Time"
 printf "  %-25s %6s %6s %6s %8s\n" "-------------------------" "------" "------" "------" "--------"
-# Build sorted list of suite names, preserving keys with spaces
-mapfile -t names < <(printf '%s\n' "${!RESULTS[@]}" | sort)
-for name in "${names[@]}"; do
-  IFS=: read -r tc pc fc <<< "${RESULTS[$name]}"
-  printf "  %-25s %6s %6s %6s %8s\n" "$name" "$tc" "$pc" "$fc" "${TIMINGS[$name]}"
-done
+SORTED="$(printf '%s\n' ${ROWS[@]+"${ROWS[@]}"} | sort)"
+while IFS=$'\t' read -r name tc pc fc time_str; do
+  [ -n "$name" ] || continue
+  printf "  %-25s %6s %6s %6s %8s\n" "$name" "$tc" "$pc" "$fc" "$time_str"
+done <<< "$SORTED"
 printf "  %-25s %6s %6s %6s %8s\n" "-------------------------" "------" "------" "------" "--------"
 if [ "$TOTAL_TIME" -ge 1000 ]; then
   total_time_str="$(echo "scale=1; $TOTAL_TIME / 1000" | bc)s"
@@ -146,12 +174,15 @@ echo ""
 
 if [ "$TOTAL_FC" -gt 0 ]; then
   echo "SOME TEST SUITES FAILED."
-  for name in "${names[@]}"; do
-    IFS=: read -r tc pc fc <<< "${RESULTS[$name]}"
+  while IFS=$'\t' read -r name tc pc fc time_str; do
+    [ -n "$name" ] || continue
     if [ "$fc" -gt 0 ]; then
-      echo "  - $name (${TIMINGS[$name]}, $fc failures)"
+      echo "  - $name ($time_str, $fc failures)"
     fi
-  done
+  done <<< "$SORTED"
+fi
+if [ "$TOTAL_SKIP" -gt 0 ]; then
+  echo "$TOTAL_SKIP suite(s) skipped: model not cached."
 fi
 echo ""
 echo "################################################################"
@@ -165,12 +196,15 @@ echo "#  Requires addons/tmcguire/jlinter installed.             #"
 echo "################################################################"
 echo ""
 LINT_EXIT=0
-if "$BASE/scripts/lint.sh"; then
-  echo ""
+LINT_CODE=0
+"$BASE/scripts/lint.sh" || LINT_CODE=$?
+echo ""
+if [ "$LINT_CODE" -eq 0 ]; then
   echo "  OK lint: all runtime files load"
+elif [ "$LINT_CODE" -eq 3 ]; then
+  echo "  SKIPPED lint: the linter is not installed"
 else
   LINT_EXIT=1
-  echo ""
   echo "  WARNING lint: a runtime file failed to load"
 fi
 echo ""
@@ -183,6 +217,8 @@ if [ "$TOTAL_FC" -gt 0 ] || [ "$LINT_EXIT" -gt 0 ]; then
   echo "SOME CHECKS FAILED."
   if [ "$TOTAL_FC" -gt 0 ]; then echo "  - test suites: $TOTAL_FC failure(s)"; fi
   if [ "$LINT_EXIT" -gt 0 ]; then echo "  - lint: a runtime file failed to load"; fi
+elif [ "$TOTAL_SKIP" -gt 0 ]; then
+  echo "TESTS + LINT PASSED; $TOTAL_SKIP suite(s) skipped (model not cached)."
 else
   echo "ALL TESTS + LINT PASSED."
 fi

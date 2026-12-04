@@ -5,9 +5,9 @@ NB. (h11_parse), pjson value extraction (getv), message conversion
 NB. (mk_msgs), and response builders (v1_models / respbody / streaming
 NB. frame_* / notfound) against exact output strings.
 NB.
-NB. NOTE: loading ./http/server.ijs loads the default model once
-NB. (cached), but no generation or socket is exercised here — the live
-NB. loop (res=/sdclose fix) is verified by scripts/llm_server.sh.
+NB. NOTE: loading ./http/server.ijs loads no model (server_run does);
+NB. no generation or socket is exercised here — the live loop
+NB. (res=/sdclose fix) is verified by scripts/llm_server.sh.
 NB. ================================================================
 coclass 'inference'
 
