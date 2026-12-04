@@ -61,7 +61,7 @@ test_swa =: 3 : 0
   NB. ---- Batched logits at the 4 boundary positions (vectorized) ----
   rows =. (513 520 550 599 { h_b)
   norm_rows =. rms_norm_rows ((<eps) , (<output_norm_w) , <rows)
-  lg_mat =. norm_rows (+/ .*) emb_final   NB. (4, vocab)
+  lg_mat =. norm_rows lm_head emb_final   NB. (4, vocab)
 
   NB. ---- Single-token path at the 4 boundary positions (resume from KV) ----
   sgl =. ''

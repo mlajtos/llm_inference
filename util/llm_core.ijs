@@ -382,8 +382,7 @@ get_tensor_cached_d =: 4 : 0
     ne =. */ dims
     file_off =. tds + data_off
     raw =. 1!: 1 < path
-    flat =. decode_tensor_at (<etype) , (<ne) , (<file_off) , <raw
-    result =. dims tensor_reshape flat
+    result =. decode_tensor_at (<etype) , (< tensor_shape dims) , (<file_off) , <raw
   end.
   result
 )

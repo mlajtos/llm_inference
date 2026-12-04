@@ -46,7 +46,7 @@ test_gemma3 =: 3 : 0
   gemma_path =. 'gemma-3-270m-it'
   echo '  (loading model)...'
   mem_before_load =. 7!:0 ''
-  load_time =. 5 (6!:2) 'llm =. load_gguf_to_llm gemma_path'
+  load_time =. 6!:2 'llm =. load_gguf_to_llm gemma_path'
   mem_after_load =. 7!:0 ''
   load_mem =. mem_after_load - mem_before_load
   echo '  (done, ' , (": <. load_time) , 's)'

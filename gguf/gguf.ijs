@@ -314,6 +314,14 @@ parse_tensor_infos =: 3 : 0
   infos
 )
 
+NB. ---- Elements per block for a tensor etype (1 unless quantized) ----
+etype_blk =: 3 : 0
+  if. (2 <: y) *. y <: 29 do.
+    qi =. qblk_idx {~ y
+    if. _1 = qi do. 1 else. qblk_elems {~ qi end.
+  else. 1 end.
+)
+
 NB. ---- Bytes per element for a tensor etype ----
 NB. Quant types (2..29) use the block tables (qblk_elems/qblk_bytes).
 etype_bpe =: 3 : 0
@@ -328,37 +336,45 @@ etype_bpe =: 3 : 0
 )
 
 NB. ---- Decode a tensor from the file bytes, a chunk at a time ----
-NB. y = <etype; ne; file_off; raw>  ->  flat (ne,) values
+NB. y = <etype; shape; file_off; raw>  ->  the tensor in that shape
 NB. The bytes of a chunk are a cut ((off ,: n) ];.0 raw): a view of raw, no
 NB. copy and no index list ((off + i. n) { raw builds 8 bytes of index per
-NB. byte fetched). A chunk is DECODE_CHUNK elements — whole blocks for every
-NB. type (32 and 256 divide it) — and is written into the result in place,
-NB. so a decoder's temporaries are the size of a chunk, not of the tensor.
+NB. byte fetched). A chunk is whole rows, about DECODE_CHUNK elements, and is
+NB. written into the result in place: a decoder's temporaries are the size
+NB. of a chunk, and the result is made once, in its shape (x $ y copies).
+NB. A row is whole blocks in a quantized tensor (ggml wants it so); if it is
+NB. not, the tensor is decoded at once.
 DECODE_CHUNK =: 1048576
 
 decode_tensor_at =: 3 : 0
-  'etype ne off raw' =. y
+  'etype shape off raw' =. y
   if. -. etype e. etype_known do.
     ('tensor type ' , (elem_type_name etype) , ' is not supported') 13!:8 ] 10
   end.
   bpe =. etype_bpe etype
-  if. ne <: DECODE_CHUNK do.
-    decode_tensor_flat (<etype) , (<ne) , < (off ,: <. ne * bpe) ];.0 raw
+  ne =. */ shape
+  cols =. */ }. shape
+  if. (ne <: DECODE_CHUNK) +. 0 ~: (etype_blk etype) | cols do.
+    shape $ decode_tensor_flat (<etype) , (<ne) , < (off ,: <. ne * bpe) ];.0 raw
     return.
   end.
-  flat =. ''
+  step =. 1 >. <. DECODE_CHUNK % cols
+  total =. {. shape
+  res =. ''
   at =. 0
-  while. at < ne do.
-    cnt =. DECODE_CHUNK <. ne - at
-    part =. decode_tensor_flat (<etype) , (<cnt) , < ((off + <. at * bpe) ,: <. cnt * bpe) ];.0 raw
+  while. at < total do.
+    nr =. step <. total - at
+    cnt =. nr * cols
+    part =. decode_tensor_flat (<etype) , (<cnt) , < ((off + <. at * cols * bpe) ,: <. cnt * bpe) ];.0 raw
+    part =. (nr , }. shape) $ part
     if. 0 = at do.
-      flat =. ne {. part
+      res =. total {. part
     else.
-      flat =. part (at + i. cnt)} flat
+      res =. part (at + i. nr)} res
     end.
-    at =. at + cnt
+    at =. at + nr
   end.
-  flat
+  res
 )
 
 NB. ---- Load tensor data ----
@@ -375,8 +391,7 @@ load_tensor_data =: 4 : 0
 
   file_off =. tds + data_rel_off
   raw =. 1!: 1 < path
-  flat =. decode_tensor_at (<etype) , (<ne) , (<file_off) , <raw
-  dims tensor_reshape flat
+  decode_tensor_at (<etype) , (< tensor_shape dims) , (<file_off) , <raw
 )
 
 NB. ---- Element type name (GGUF tensor etypes, ggml.h numbering) ----
@@ -718,9 +733,11 @@ load_tdata =: 3 : 0
   end.
   NB. raw is a MEMORY-MAPPED array (pages fault in lazily); decode_tensor_at
   NB. reads it through cuts, so only the pages of a chunk are touched at a time.
-  flat =. decode_tensor_at (<etype) , (<ne) , (<file_off) , <raw
-  dims tensor_reshape flat
+  decode_tensor_at (<etype) , (< tensor_shape dims) , (<file_off) , <raw
 )
+
+NB. ---- The J shape of a tensor from its GGUF dims (see tensor_reshape) ----
+tensor_shape =: 3 : 'if. 2 = # y do. |. y else. y end.'
 
 NB. ---- Reshape decoded flat tensor data to match llama.cpp layout ----
 NB. GGUF stores 2D weight data REVERSED vs the dims field: dims=[in,out],

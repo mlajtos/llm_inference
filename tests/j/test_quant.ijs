@@ -29,6 +29,10 @@ quant_check =: 3 : 0
     got =. as_f32 decode_tensor_at (<etype) , (<ne) , (<0) , <raw
     assert_test (exp -:!.0 got) ; nm , ' equals gguf-py, ' , (": ne <. chunk) , ' at a time'
   end.
+  NB. as a table of two rows, a row at a time
+  DECODE_CHUNK =: 256
+  got =. decode_tensor_at (<etype) , (< 2 , -: ne) , (<0) , <raw
+  assert_test (((2 , -: ne) -: $ got) *. exp -:!.0 as_f32 got) ; nm , ' as a table, a row at a time'
   DECODE_CHUNK =: 1048576
 )
 

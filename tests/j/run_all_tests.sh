@@ -60,10 +60,12 @@ run_suite() {
   wanted "$name" "$file" || return 0
   local start_time=$(now_ms)
   
+  # A J that dies (signal, out of memory) must not end the runner: the suite
+  # then has no summary and is reported as a crash below.
   output=$($J <<EOFILE 2>&1
 load '$file'
 EOFILE
-  )
+  ) || true
   local end_time=$(now_ms)
   suite_time=$(( end_time - start_time ))
   

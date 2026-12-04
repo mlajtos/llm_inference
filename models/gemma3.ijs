@@ -64,9 +64,9 @@ gem3_extract_hparams =: 3 : 0
   (<"0) block_count , context_length , emb_len , n_heads , n_heads_kv , head_dim , rope_freq , vocab_size , rms_eps , n_ff
 )
 
-NB. ---- Build one block's data (rank-1; x=llm, y=block index) ----
+NB. ---- Build one block's data (rank-1; x=<llm; swa tables; dense tables>, y=block index) ----
 gem3_build_block =: 4 : 0
-  llm =. x
+  'llm tabs_swa tabs_dense' =. x
   b =. y
   mi =. llm_mi llm
   n_embd =. mi_emb_len mi
@@ -99,8 +99,7 @@ gem3_build_block =: 4 : 0
   NB. Dense layers have NO sliding window (swa_l=0).
   is_swa_l =. (6 | b) < 5
   swa_l =. (mi_swa mi) * is_swa_l
-  freq_l =. 10000 + ((mi_rope_freq mi) - 10000) * -. is_swa_l
-  tabs =. build_rope_tables ((< mi_context_len mi) , (< head_dim) , (< freq_l))
+  if. is_swa_l do. tabs =. tabs_swa else. tabs =. tabs_dense end.
   cos_tab =. > 0 { tabs
   sin_tab =. > 1 { tabs
 
@@ -110,8 +109,15 @@ gem3_build_block =: 4 : 0
 NB. ---- Pre-build all block data for Gemma3 ----
 gem3_pre_build_block_data =: 3 : 0
   llm =. y
-  block_count =. mi_block_count (llm_mi llm)
-  (<llm) gem3_build_block each i. block_count
+  mi =. llm_mi llm
+  block_count =. mi_block_count mi
+  NB. RoPE tables go by frequency, not by layer: built once each and shared
+  NB. by the layers (a box holds a reference). 18 layers with their own tables
+  NB. of 32768 positions held 2.4 GB.
+  head_dim =. (0 { $ 'blk.0.attn_q.weight' get_tensor_cached_d llm) % mi_n_heads mi
+  tabs_swa =. build_rope_tables ((< mi_context_len mi) , (< head_dim) , (< 10000))
+  tabs_dense =. build_rope_tables ((< mi_context_len mi) , (< head_dim) , (< mi_rope_freq mi))
+  (< llm ; tabs_swa ; < tabs_dense) gem3_build_block each i. block_count
 )
 
 NB. ---- Standard self-attention for Gemma3 ----

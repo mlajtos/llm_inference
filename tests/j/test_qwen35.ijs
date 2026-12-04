@@ -79,7 +79,7 @@ test_qwen35 =: 3 : 0
   qw_path =. 'qwen3.5-0.8b'
   echo '  (loading model)...'
   mem_before_load =. 7!:0 ''
-  load_time =. 5 (6!:2) 'llm =. load_gguf_to_llm qw_path'
+  load_time =. 6!:2 'llm =. load_gguf_to_llm qw_path'
   mem_after_load =. 7!:0 ''
   load_mem =. mem_after_load - mem_before_load
   echo '  (done, ' , (": <. load_time) , 's)'
